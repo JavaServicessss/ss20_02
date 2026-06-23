@@ -1,0 +1,69 @@
+package com.b2.filter;
+
+import com.b2.entity.Account;
+import com.b2.repository.AccountRepository;
+import com.b2.service.JwtService;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+
+@Component
+@RequiredArgsConstructor
+public class JwtAuthenticationFilter extends OncePerRequestFilter {
+
+    private final JwtService jwtService;
+
+    private final AccountRepository accountRepository;
+
+    @Override
+    protected void doFilterInternal(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            FilterChain filterChain)
+            throws ServletException, IOException {
+
+        String authHeader = request.getHeader("Authorization");
+
+        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        String token = authHeader.substring(7);
+
+        String username = jwtService.extractUsername(token);
+
+        Account account = accountRepository
+                .findByUsername(username)
+                .orElseThrow(() -> new RuntimeException("Account not found"));
+
+        UsernamePasswordAuthenticationToken auth =
+                new UsernamePasswordAuthenticationToken(
+                        account,
+                        null,
+                        account.getRoles()
+                                .stream()
+                                .map(role ->
+                                        new SimpleGrantedAuthority(
+                                                role.getRoleName()
+                                        ))
+                                .toList()
+                );
+
+        SecurityContextHolder
+                .getContext()
+                .setAuthentication(auth);
+
+        filterChain.doFilter(request, response);
+    }
+}
+
